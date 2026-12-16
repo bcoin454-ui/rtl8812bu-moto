@@ -95,6 +95,70 @@ def patch_makefile():
             print('[patch] Makefile %r -> %r' % (a, b))
     open(path, 'w').write(src)
 
+def patch_debug():
+    # cfg80211 change_iface checkpoints
+    path = 'os_dep/linux/ioctl_cfg80211.c'
+    src = open(path).read()
+    reps = [
+        ("\tu8 change = _FALSE;\n", "\tu8 change = _FALSE;\n\n\tpr_info(\"RTWDBG change_iface enter type=%d\\n\", type);\n\tmsleep(50);\n"),
+        ("\tif (netdev_open(ndev) != 0) {", "\tpr_info(\"RTWDBG change_iface -> netdev_open\\n\");\n\tmsleep(50);\n\tif (netdev_open(ndev) != 0) {"),
+        ("\tif (_FAIL == rtw_pwr_wakeup(padapter)) {", "\tpr_info(\"RTWDBG change_iface netdev_open done ret=%d\\n\", ret);\n\tmsleep(50);\n\tif (_FAIL == rtw_pwr_wakeup(padapter)) {"),
+        ("\trtw_setopmode_cmd(padapter, networkType, RTW_CMDF_WAIT_ACK);", "\tpr_info(\"RTWDBG change_iface setopmode enter networkType=%d\\n\", networkType);\n\tmsleep(50);\n\trtw_setopmode_cmd(padapter, networkType, RTW_CMDF_WAIT_ACK);\n\tpr_info(\"RTWDBG change_iface setopmode done\\n\");\n\tmsleep(50);"),
+        ("exit:\n\n\tRTW_INFO(FUNC_NDEV_FMT\" ret:%d\\n\"", "exit:\n\n\tpr_info(\"RTWDBG change_iface exit ret=%d\\n\", ret);\n\tmsleep(50);\n\tRTW_INFO(FUNC_NDEV_FMT\" ret:%d\\n\""),
+    ]
+    for a,b in reps:
+        if a not in src:
+            print('[debug] MISS ioctl_cfg80211:', repr(a[:50]))
+        src = src.replace(a,b,1)
+    open(path,'w').write(src)
+
+    # os_intfs netdev open checkpoints
+    path = 'os_dep/linux/os_intfs.c'
+    src = open(path).read()
+    reps = [
+        ("\tif (pwrctrlpriv->bInSuspend == _TRUE) {\n\t\tRTW_INFO(\" [WARN] \"",
+         "\tpr_info(\"RTWDBG netdev_open enter bInSuspend=%d\\n\", pwrctrlpriv->bInSuspend);\n\tmsleep(50);\n\tif (pwrctrlpriv->bInSuspend == _TRUE) {\n\t\tRTW_INFO(\" [WARN] \""),
+        ("\tRTW_INFO(FUNC_NDEV_FMT\" start\\n\", FUNC_NDEV_ARG(pnetdev));\n\n\tif (!rtw_is_hw_init_completed(padapter)) { // ips",
+         "\tRTW_INFO(FUNC_NDEV_FMT\" start\\n\", FUNC_NDEV_ARG(pnetdev));\n\tpr_info(\"RTWDBG _netdev_open(NEW) enter\\n\");\n\tmsleep(50);\n\n\tif (!rtw_is_hw_init_completed(padapter)) { // ips"),
+        ("\tpadapter->netif_up = _TRUE;\n\n#ifdef CONFIG_PLATFORM_INTEL_BYT",
+         "\tpadapter->netif_up = _TRUE;\n\tpr_info(\"RTWDBG _netdev_open(OLD) enter bup=%d\\n\", padapter->bup);\n\tmsleep(50);\n\n#ifdef CONFIG_PLATFORM_INTEL_BYT"),
+        ("\t\tstatus = rtw_hal_init(padapter);\n\t\tif (status == _FAIL)",
+         "\t\tpr_info(\"RTWDBG hal_init enter\\n\");\n\t\tmsleep(50);\n\t\tstatus = rtw_hal_init(padapter);\n\t\tpr_info(\"RTWDBG hal_init ret=%d\\n\", status);\n\t\tmsleep(50);\n\t\tif (status == _FAIL)"),
+        ("\t\tstatus = rtw_hal_init(padapter);\n\t\tif (status == _FAIL) {\n\t\t\tgoto netdev_open_error;\n\t\t}\n#if 0",
+         "\t\tpr_info(\"RTWDBG hal_init enter\\n\");\n\t\tmsleep(50);\n\t\tstatus = rtw_hal_init(padapter);\n\t\tpr_info(\"RTWDBG hal_init ret=%d\\n\", status);\n\t\tmsleep(50);\n\t\tif (status == _FAIL) {\n\t\t\tgoto netdev_open_error;\n\t\t}\n#if 0"),
+        ("\t\t\t\tnapi_enable(&padapter->napi);",
+         "\t\t\t\tpr_info(\"RTWDBG napi_enable enter\\n\");\n\t\t\t\tmsleep(50);\n\t\t\t\tnapi_enable(&padapter->napi);\n\t\t\t\tpr_info(\"RTWDBG napi_enable done\\n\");\n\t\t\t\tmsleep(50);"),
+        ("\t\t\t\t\t\t\tnapi_enable(&padapter->napi);",
+         "\t\t\t\t\t\t\tpr_info(\"RTWDBG napi_enable enter\\n\");\n\t\t\t\t\t\t\tmsleep(50);\n\t\t\t\t\t\t\tnapi_enable(&padapter->napi);\n\t\t\t\t\t\t\tpr_info(\"RTWDBG napi_enable done\\n\");\n\t\t\t\t\t\t\tmsleep(50);"),
+        ("\t\tstatus = rtw_mi_start_drv_threads(padapter);",
+         "\t\tpr_info(\"RTWDBG start_drv_threads enter\\n\");\n\t\tmsleep(50);\n\t\tstatus = rtw_mi_start_drv_threads(padapter);\n\t\tpr_info(\"RTWDBG start_drv_threads ret=%d\\n\", status);\n\t\tmsleep(50);"),
+        ("\t\tstatus = rtw_start_drv_threads(padapter);",
+         "\t\tpr_info(\"RTWDBG start_drv_threads enter\\n\");\n\t\tmsleep(50);\n\t\tstatus = rtw_start_drv_threads(padapter);\n\t\tpr_info(\"RTWDBG start_drv_threads ret=%d\\n\", status);\n\t\tmsleep(50);"),
+        ("\t\t\t\trtw_intf_start(GET_PRIMARY_ADAPTER(padapter));",
+         "\t\t\t\tpr_info(\"RTWDBG intf_start enter\\n\");\n\t\t\t\tmsleep(50);\n\t\t\t\trtw_intf_start(GET_PRIMARY_ADAPTER(padapter));\n\t\t\t\tpr_info(\"RTWDBG intf_start done\\n\");\n\t\t\t\tmsleep(50);"),
+        ("\t\trtw_intf_start(padapter);",
+         "\t\tpr_info(\"RTWDBG intf_start enter\\n\");\n\t\tmsleep(50);\n\t\trtw_intf_start(padapter);\n\t\tpr_info(\"RTWDBG intf_start done\\n\");\n\t\tmsleep(50);"),
+    ]
+    for a,b in reps:
+        if a not in src:
+            print('[debug] MISS os_intfs:', repr(a[:60]))
+        src = src.replace(a,b)
+    open(path,'w').write(src)
+
+    # hal firmware checkpoints
+    path = 'hal/rtl8822b/rtl8822b_halinit.c'
+    src = open(path).read()
+    reps = [
+        ("\thal->fw_ractrl = _FALSE;\n", "\thal->fw_ractrl = _FALSE;\n\tpr_info(\"RTWDBG rtl8822b_hal_init enter\\n\");\n\tmsleep(50);\n"),
+        ("\tif (_TRUE == fw_bin)", "\tpr_info(\"RTWDBG rtl8822b fw_bin=%d\\n\", fw_bin);\n\tif (_TRUE == fw_bin)"),
+    ]
+    for a,b in reps:
+        if a not in src:
+            print('[debug] MISS halinit:', repr(a[:50]))
+        src = src.replace(a,b,1)
+    open(path,'w').write(src)
+    print('[debug] checkpoints added')
+
 def patch_cfg80211_layout_assert():
     path = 'os_dep/linux/ioctl_cfg80211.c'
     src = open(path).read()
@@ -117,4 +181,5 @@ if __name__ == '__main__':
     patch_osdep()
     patch_wlan_util()
     patch_cfg80211_layout_assert()
+    patch_debug()
     print('[patch] done')
