@@ -1,0 +1,157 @@
+name: Build 88x2bu for Portov GKI 6.6.118 (exact)
+
+on: [workflow_dispatch]
+
+env:
+  KERNEL_COMMIT: c901ea41aa320474e9112478cfc2c75ede4934e2
+  KERNEL_TAG: android15-6.6-2026-01_r38
+  KERNEL_RELEASE: 6.6.118-android15-8-gc901ea41aa32-ab15981388-4k
+  DRIVER_COMMIT: 418d71cc00cd18b4a671f8c49ecce9b19cbfd3c9
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install tools and Clang 18
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison flex libssl-dev make git wget curl python3 xz-utils zstd cpio libelf-dev dwarves clang-18 lld-18 llvm-18 kmod binutils
+          sudo ln -sf /usr/bin/clang-18 /usr/bin/clang
+          sudo ln -sf /usr/bin/ld.lld-18 /usr/bin/ld.lld
+          sudo ln -sf /usr/bin/llvm-ar-18 /usr/bin/llvm-ar
+          sudo ln -sf /usr/bin/llvm-nm-18 /usr/bin/llvm-nm
+          sudo ln -sf /usr/bin/llvm-strip-18 /usr/bin/llvm-strip
+          sudo ln -sf /usr/bin/llvm-objcopy-18 /usr/bin/llvm-objcopy
+          sudo ln -sf /usr/bin/llvm-objdump-18 /usr/bin/llvm-objdump
+          sudo ln -sf /usr/bin/llvm-readelf-18 /usr/bin/llvm-readelf
+
+      - name: Cache built kernel
+        id: kernel-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/build/kernel
+          key: portov-${{ env.KERNEL_RELEASE }}-v1
+
+      - name: Download and build exact kernel
+        if: steps.kernel-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/build/kernel && cd ~/build/kernel
+          git init
+          git remote add origin https://android.googlesource.com/kernel/common
+          git fetch --depth=1 origin "refs/tags/${KERNEL_TAG}:refs/tags/${KERNEL_TAG}"
+          git checkout FETCH_HEAD
+          echo "checked out: $(git rev-parse HEAD)"
+          test "$(git rev-parse HEAD)" = "${KERNEL_COMMIT}"
+          rm -rf .git
+
+          cp "$GITHUB_WORKSPACE/stock_config" .config
+          scripts/config --disable MODULE_SIG --disable MODULE_SIG_ALL \
+            --disable TRIM_UNUSED_KSYMS --disable WERROR --disable LOCALVERSION_AUTO \
+            --set-str SYSTEM_TRUSTED_KEYS "" --set-str SYSTEM_REVOCATION_KEYS "" \
+            --set-str UNUSED_KSYMS_WHITELIST "" \
+            --set-str LOCALVERSION "-android15-8-gc901ea41aa32-ab15981388-4k" \
+            --module CFG80211 --module RFKILL
+          make ARCH=arm64 LLVM=1 LLVM_IAS=1 olddefconfig
+          make -j$(nproc) ARCH=arm64 LLVM=1 LLVM_IAS=1 Image modules
+          echo "kernel.release: $(cat include/config/kernel.release)"
+          test "$(cat include/config/kernel.release)" = "${KERNEL_RELEASE}"
+
+      - name: Patch Module.symvers with device CRCs
+        run: |
+          cd ~/build/kernel
+          echo "kernel.release (cache): $(cat include/config/kernel.release)"
+          test "$(cat include/config/kernel.release)" = "${KERNEL_RELEASE}"
+          python3 - <<'PY'
+          import json, os
+          known = json.load(open(os.environ['GITHUB_WORKSPACE'] + '/device_crc.json'))
+          p = os.path.expanduser('~/build/kernel/Module.symvers')
+          out = []
+          patched = 0
+          present = 0
+          for line in open(p):
+              cols = line.rstrip('\n').split('\t')
+              if len(cols) >= 2 and cols[1] in known:
+                  present += 1
+                  new = known[cols[1]]
+                  if int(cols[0], 16) != int(new, 16):
+                      cols[0] = new
+                      patched += 1
+              out.append('\t'.join(cols))
+          open(p, 'w').write('\n'.join(out) + '\n')
+          print('known symbols in symvers:', present, 'patched:', patched)
+          PY
+
+      - name: Clone and patch 88x2bu driver
+        run: |
+          rm -rf ~/build/driver
+          git clone --filter=blob:none --no-checkout https://github.com/morrownr/88x2bu-20210702.git ~/build/driver
+          cd ~/build/driver
+          git checkout "${DRIVER_COMMIT}"
+          rm -rf .git
+          python3 "$GITHUB_WORKSPACE/patch_driver.py"
+          grep -rnE 'filp_open\(|kernel_read\(|kernel_write\(|kern_path\(' --include='*.c' --include='*.h' . || true
+
+      - name: Build 88x2bu module
+        run: |
+          cd ~/build/driver
+          make -j$(nproc) ARCH=arm64 LLVM=1 LLVM_IAS=1 KSRC=~/build/kernel \
+            KCFLAGS="-Wno-error -Wno-unknown-warning-option" modules
+          ls -la 88x2bu.ko
+
+      - name: Verify module
+        run: |
+          cd ~/build/driver
+          export KO=88x2bu.ko
+          echo "--- modinfo ---"
+          modinfo $KO | grep -E 'vermagic|srcversion|version'
+          test "$(modinfo -F vermagic $KO | awk '{print $1}')" = "${KERNEL_RELEASE}"
+          echo "--- undefined symbols vs device exports ---"
+          readelf -sW $KO | awk '$7=="UND" && $8!="" {print $8}' | sed 's/@.*//' | sort -u > /tmp/und.txt
+          comm -23 /tmp/und.txt <(sort "$GITHUB_WORKSPACE/device_exports.txt") > /tmp/missing.txt
+          echo "imports: $(wc -l < /tmp/und.txt), missing exports: $(wc -l < /tmp/missing.txt)"
+          cat /tmp/missing.txt
+          test ! -s /tmp/missing.txt
+          echo "--- CRC check vs device map ---"
+          python3 - <<'PY'
+          import struct, subprocess, re, json, os
+          ko = '88x2bu.ko'
+          data = open(ko, 'rb').read()
+          out = subprocess.check_output(['readelf', '-SW', ko], text=True, errors='replace')
+          off = size = None
+          for l in out.splitlines():
+              m = re.match(r'\s*\[\s*\d+\]\s+__versions\s+\S+\s+\S+\s+([0-9a-fA-F]+)\s+([0-9a-fA-F]+)', l)
+              if m:
+                  off = int(m.group(1), 16); size = int(m.group(2), 16)
+          assert off is not None, 'no __versions section'
+          sec = data[off:off+size]
+          vers = {}
+          for j in range(0, len(sec), 64):
+              crc = struct.unpack('<Q', sec[j:j+8])[0] & 0xffffffff
+              name = sec[j+8:j+64].split(b'\0')[0].decode()
+              if name: vers[name] = crc
+          known = {k:int(v,16) for k,v in json.load(open(os.environ['GITHUB_WORKSPACE']+'/device_crc.json')).items()}
+          compared = mism = 0
+          uncovered = []
+          for k, v in sorted(vers.items()):
+              if k in known:
+                  compared += 1
+                  if known[k] != v:
+                      mism += 1
+                      print('CRC MISMATCH', k, hex(v), hex(known[k]))
+              else:
+                  uncovered.append(k)
+          print('versions:', len(vers), 'compared:', compared, 'mismatch:', mism)
+          print('uncovered (built from exact kernel):', len(uncovered), uncovered)
+          assert mism == 0
+          PY
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: rtl88x2bu-portov-exact
+          path: |
+            ~/build/driver/88x2bu.ko
