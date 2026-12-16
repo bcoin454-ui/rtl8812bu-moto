@@ -111,8 +111,9 @@ jobs:
           test "$(modinfo -F vermagic $KO | awk '{print $1}')" = "${KERNEL_RELEASE}"
           echo "--- undefined symbols vs device exports ---"
           readelf -sW $KO | awk '$7=="UND" && $8!="" {print $8}' | sed 's/@.*//' | sort -u > /tmp/und.txt
-          comm -23 /tmp/und.txt <(sort "$GITHUB_WORKSPACE/device_exports.txt") > /tmp/missing.txt
-          echo "imports: $(wc -l < /tmp/und.txt), missing exports: $(wc -l < /tmp/missing.txt)"
+          cat "$GITHUB_WORKSPACE/unprotected.txt" "$GITHUB_WORKSPACE/cfg80211_exports.txt" | sort -u > /tmp/allowed.txt
+          comm -23 /tmp/und.txt /tmp/allowed.txt > /tmp/missing.txt
+          echo "imports: $(wc -l < /tmp/und.txt), not allowed by GKI unprotected/cfg80211 vendor: $(wc -l < /tmp/missing.txt)"
           cat /tmp/missing.txt
           test ! -s /tmp/missing.txt
           echo "--- CRC check vs device map ---"
