@@ -104,7 +104,7 @@ jobs:
         run: |
           cd ~/build/driver
           make -j$(nproc) ARCH=arm64 LLVM=1 LLVM_IAS=1 KSRC=~/build/kernel \
-            KCFLAGS="-Wno-error -Wno-unknown-warning-option -DCONFIG_NL80211_TESTMODE" modules
+            KCFLAGS="-Wno-error -Wno-unknown-warning-option -DCONFIG_NL80211_TESTMODE -Werror=incompatible-function-pointer-types" modules
           ls -la 88x2bu.ko
 
       - name: Verify module

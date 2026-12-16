@@ -228,6 +228,78 @@ def patch_tasklet_cfi():
     open(path, 'w').write(src)
     print('[patch] tasklet CFI signatures fixed')
 
+def _replace_in_func(src, sig, pairs):
+    start = src.index(sig)
+    brace = src.index('{', start)
+    depth = 0
+    i = brace
+    while i < len(src):
+        if src[i] == '{':
+            depth += 1
+        elif src[i] == '}':
+            depth -= 1
+            if depth == 0:
+                break
+        i += 1
+    body = src[brace:i+1]
+    for a, b in pairs:
+        if a not in body:
+            print('[ndo] MISS inside', sig, repr(a))
+        body = body.replace(a, b)
+    return src[:start] + sig + src[start+len(sig):brace] + body + src[i+1:]
+
+def patch_ndo_signatures():
+    path = 'os_dep/linux/ioctl_cfg80211.c'
+    src = open(path).read()
+    sig = 'static int rtw_cfg80211_monitor_if_xmit_entry(struct sk_buff *skb, struct net_device *ndev)'
+    newsig = 'static netdev_tx_t rtw_cfg80211_monitor_if_xmit_entry(struct sk_buff *skb, struct net_device *ndev)'
+    if sig in src:
+        start = src.index(sig)
+        brace = src.index('{', start)
+        depth = 0; i = brace
+        while i < len(src):
+            if src[i] == '{': depth += 1
+            elif src[i] == '}':
+                depth -= 1
+                if depth == 0: break
+            i += 1
+        body = src[brace:i+1]
+        body = body.replace('return ret;', 'return NETDEV_TX_OK;')
+        body = body.replace('return 0;', 'return NETDEV_TX_OK;')
+        src = src[:start] + newsig + src[start+len(sig):brace] + body + src[i+1:]
+        open(path, 'w').write(src)
+        print('[patch] monitor if xmit -> netdev_tx_t')
+    else:
+        print('[patch] MISS monitor xmit sig')
+
+    path = 'os_dep/linux/xmit_linux.c'
+    src = open(path).read()
+    sig = 'int rtw_xmit_entry(_pkt *pkt, _nic_hdl pnetdev)'
+    newsig = 'netdev_tx_t rtw_xmit_entry(_pkt *pkt, _nic_hdl pnetdev)'
+    if sig in src:
+        start = src.index(sig)
+        brace = src.index('{', start)
+        depth = 0; i = brace
+        while i < len(src):
+            if src[i] == '{': depth += 1
+            elif src[i] == '}':
+                depth -= 1
+                if depth == 0: break
+            i += 1
+        body = src[brace:i+1]
+        body = body.replace('return ret;', 'return (netdev_tx_t)ret;')
+        src = src[:start] + newsig + src[start+len(sig):brace] + body + src[i+1:]
+        open(path, 'w').write(src)
+        print('[patch] rtw_xmit_entry -> netdev_tx_t')
+    else:
+        print('[patch] MISS rtw_xmit_entry sig')
+
+    path = 'include/xmit_osdep.h'
+    src = open(path).read()
+    src = src.replace('extern int rtw_xmit_entry(_pkt *pkt, _nic_hdl pnetdev);',
+                      'extern netdev_tx_t rtw_xmit_entry(_pkt *pkt, _nic_hdl pnetdev);', 1)
+    open(path, 'w').write(src)
+
 def patch_cfg80211_layout_assert():
     path = 'os_dep/linux/ioctl_cfg80211.c'
     src = open(path).read()
@@ -251,5 +323,5 @@ if __name__ == '__main__':
     patch_wlan_util()
     patch_cfg80211_layout_assert()
     patch_tasklet_cfi()
-    patch_debug()
+    patch_ndo_signatures()
     print('[patch] done')
