@@ -159,6 +159,75 @@ def patch_debug():
     open(path,'w').write(src)
     print('[debug] checkpoints added')
 
+def patch_tasklet_cfi():
+    # Kernel 6.6 tasklet_action_common calls func(unsigned long) with KCFI.
+    # Tasklet callbacks must match void (*)(unsigned long) exactly.
+    path = 'hal/rtl8822b/usb/rtl8822bu_xmit.c'
+    src = open(path).read()
+    src = src.replace('static void rtl8822bu_xmit_tasklet(void *priv)',
+                      'static void rtl8822bu_xmit_tasklet(unsigned long priv)', 1)
+    old_init = '''	tasklet_init(&pxmitpriv->xmit_tasklet,
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 17, 0) && !defined(RHEL92))
+		     (void(*)(unsigned long))rtl8822bu_xmit_tasklet,
+#else
+		     (void *)rtl8822bu_xmit_tasklet,
+#endif
+		     (unsigned long)padapter);'''
+    new_init = '''	tasklet_init(&pxmitpriv->xmit_tasklet,
+		     rtl8822bu_xmit_tasklet,
+		     (unsigned long)padapter);'''
+    if old_init not in src:
+        print('[patch] MISS xmit tasklet_init')
+    src = src.replace(old_init, new_init, 1)
+    open(path, 'w').write(src)
+
+    path = 'os_dep/linux/usb_ops_linux.c'
+    src = open(path).read()
+    n = src.count('void usb_recv_tasklet(void *priv)')
+    src = src.replace('void usb_recv_tasklet(void *priv)',
+                      'void usb_recv_tasklet(unsigned long priv)')
+    print('[patch] usb_recv_tasklet defs fixed:', n)
+    open(path, 'w').write(src)
+
+    path = 'include/usb_ops_linux.h'
+    src = open(path).read()
+    src = src.replace('void usb_recv_tasklet(void *priv);',
+                      'void usb_recv_tasklet(unsigned long priv);', 1)
+    open(path, 'w').write(src)
+
+    path = 'hal/hal_hci/hal_usb.c'
+    src = open(path).read()
+    old_init = '''	tasklet_init(&precvpriv->recv_tasklet,
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 17, 0) && !defined(RHEL92))
+		     (void(*)(unsigned long))usb_recv_tasklet,
+#else
+		     (void *)usb_recv_tasklet,
+#endif
+		     (unsigned long)padapter);'''
+    new_init = '''	tasklet_init(&precvpriv->recv_tasklet,
+		     usb_recv_tasklet,
+		     (unsigned long)padapter);'''
+    if old_init not in src:
+        print('[patch] MISS recv tasklet_init')
+    src = src.replace(old_init, new_init, 1)
+    open(path, 'w').write(src)
+
+    path = 'core/mesh/rtw_mesh.c'
+    src = open(path).read()
+    src = src.replace('static void mpath_tx_tasklet_hdl(void *priv)',
+                      'static void mpath_tx_tasklet_hdl(unsigned long priv)', 1)
+    old_init = '''	tasklet_init(&minfo->mpath_tx_tasklet
+		, (void(*)(unsigned long))mpath_tx_tasklet_hdl
+		, (unsigned long)adapter);'''
+    new_init = '''	tasklet_init(&minfo->mpath_tx_tasklet
+		, mpath_tx_tasklet_hdl
+		, (unsigned long)adapter);'''
+    if old_init not in src:
+        print('[patch] MISS mesh tasklet_init')
+    src = src.replace(old_init, new_init, 1)
+    open(path, 'w').write(src)
+    print('[patch] tasklet CFI signatures fixed')
+
 def patch_cfg80211_layout_assert():
     path = 'os_dep/linux/ioctl_cfg80211.c'
     src = open(path).read()
@@ -181,5 +250,6 @@ if __name__ == '__main__':
     patch_osdep()
     patch_wlan_util()
     patch_cfg80211_layout_assert()
+    patch_tasklet_cfi()
     patch_debug()
     print('[patch] done')
