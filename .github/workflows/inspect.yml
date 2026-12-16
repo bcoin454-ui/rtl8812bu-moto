@@ -1,0 +1,27 @@
+name: Inspect cfg80211_ops ABI
+
+on: [workflow_dispatch]
+
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dwarves
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dwarves
+      - name: Restore kernel cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/build/kernel
+          key: portov-6.6.118-android15-8-gc901ea41aa32-ab15981388-4k-v1
+      - name: Inspect both cfg80211 modules
+        run: |
+          echo "=== OUR BUILT cfg80211.ko ==="
+          ls -la ~/build/kernel/net/wireless/cfg80211.ko || true
+          pahole -C cfg80211_ops ~/build/kernel/net/wireless/cfg80211.ko 2>&1 | head -220 || true
+          echo "=== VENDOR cfg80211.ko ==="
+          pahole -C cfg80211_ops ./cfg80211.ko 2>&1 | head -220 || true
+          echo "=== VENDOR struct names containing cfg80211_ops ==="
+          pahole ./cfg80211.ko 2>/dev/null | grep -i 'cfg80211_ops' | head -20 || true
