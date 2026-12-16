@@ -155,6 +155,40 @@ jobs:
           assert mism == 0
           PY
 
+      - name: Verify CFI type hashes
+        run: |
+          cd ~/build/driver
+          python3 - <<'PY'
+          import subprocess, re, struct
+          ko = '88x2bu.ko'
+          out = subprocess.check_output(['readelf', '-SW', ko], text=True, errors='replace')
+          secs = {}
+          for l in out.splitlines():
+              m = re.match(r'\s*\[\s*(\d+)\]\s+(\S+)\s+(\S+)\s+([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+([0-9a-fA-F]+)', l)
+              if m: secs[m.group(2)] = (int(m.group(4),16), int(m.group(5),16), int(m.group(6),16))
+          addr, off, size = secs['.text']
+          data = open(ko, 'rb').read()
+          syms = subprocess.check_output(['readelf', '-sW', ko], text=True, errors='replace')
+          expect = {
+              'rtl8822bu_xmit_tasklet': 0xaecee44b,
+              'usb_recv_tasklet': 0xaecee44b,
+              'rtw_xmit_entry': 0x44e57e43,
+              'rtw_cfg80211_monitor_if_xmit_entry': 0x44e57e43,
+              'cfg80211_rtw_get_channel': 0x21e35bf1,
+              'cfg80211_rtw_get_txpower': 0x289a6d39,
+          }
+          got = {}
+          for l in syms.splitlines():
+              p = l.split()
+              if len(p) >= 8 and p[-1] in expect:
+                  val = int(p[1],16)
+                  h = struct.unpack('<I', data[off + (val - addr) - 4: off + (val - addr)])[0]
+                  got[p[-1]] = h
+                  print(p[-1], hex(h), 'OK' if h == expect[p[-1]] else 'BAD expected ' + hex(expect[p[-1]]))
+          missing = [k for k in expect if got.get(k) != expect[k]]
+          assert not missing, 'CFI typeid mismatch: ' + str(missing)
+          PY
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:

@@ -296,9 +296,11 @@ def patch_ndo_signatures():
 
     path = 'include/xmit_osdep.h'
     src = open(path).read()
+    n = src.count('extern int rtw_xmit_entry(_pkt *pkt, _nic_hdl pnetdev);')
     src = src.replace('extern int rtw_xmit_entry(_pkt *pkt, _nic_hdl pnetdev);',
-                      'extern netdev_tx_t rtw_xmit_entry(_pkt *pkt, _nic_hdl pnetdev);', 1)
+                      'extern netdev_tx_t rtw_xmit_entry(_pkt *pkt, _nic_hdl pnetdev);')
     open(path, 'w').write(src)
+    print('[patch] rtw_xmit_entry prototypes fixed:', n)
 
 def patch_cfg80211_layout_assert():
     path = 'os_dep/linux/ioctl_cfg80211.c'
