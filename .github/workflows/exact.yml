@@ -85,6 +85,11 @@ jobs:
           print('known symbols in symvers:', present, 'patched:', patched)
           PY
 
+      - name: Check cfg80211 config flags
+        run: |
+          cd ~/build/kernel
+          grep -E '^CONFIG_(CFG80211|CFG80211_WEXT|NL80211_TESTMODE|PM)=' .config || true
+
       - name: Clone and patch 88x2bu driver
         run: |
           rm -rf ~/build/driver
@@ -99,7 +104,7 @@ jobs:
         run: |
           cd ~/build/driver
           make -j$(nproc) ARCH=arm64 LLVM=1 LLVM_IAS=1 KSRC=~/build/kernel \
-            KCFLAGS="-Wno-error -Wno-unknown-warning-option" modules
+            KCFLAGS="-Wno-error -Wno-unknown-warning-option -DCONFIG_NL80211_TESTMODE" modules
           ls -la 88x2bu.ko
 
       - name: Verify module

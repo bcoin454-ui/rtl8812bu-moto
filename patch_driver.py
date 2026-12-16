@@ -95,8 +95,26 @@ def patch_makefile():
             print('[patch] Makefile %r -> %r' % (a, b))
     open(path, 'w').write(src)
 
+def patch_cfg80211_layout_assert():
+    path = 'os_dep/linux/ioctl_cfg80211.c'
+    src = open(path).read()
+    marker = 'static struct cfg80211_ops rtw_cfg80211_ops = {'
+    assert marker in src
+    chk = (
+        '_Static_assert(sizeof(struct cfg80211_ops) == 1032,\n'
+        '\t       "cfg80211_ops must match vendor cfg80211 (CONFIG_NL80211_TESTMODE)");\n'
+        '_Static_assert(sizeof(struct wiphy) == 1536, "wiphy layout mismatch");\n'
+        '_Static_assert(sizeof(struct wireless_dev) == 1240, "wireless_dev layout mismatch");\n\n'
+        + marker
+    )
+    if 'cfg80211_ops must match vendor cfg80211' not in src:
+        src = src.replace(marker, chk, 1)
+        open(path, 'w').write(src)
+        print('[patch] cfg80211 struct layout asserts added')
+
 if __name__ == '__main__':
     patch_makefile()
     patch_osdep()
     patch_wlan_util()
+    patch_cfg80211_layout_assert()
     print('[patch] done')
